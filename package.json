@@ -1,0 +1,43 @@
+{
+  "name": "pixelcheck",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI, library, and GitHub Action for auditing landing pages, ad tracking pixels, conversion links, social previews, performance, and SEO/security.",
+  "license": "MIT",
+  "author": "henriquesDigital",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/henriquesDigital/pixelcheck.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "pixelcheck": "./dist/src/cli.js"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist/src",
+    "action.yml",
+    "LICENSE",
+    "README.md",
+    "README.pt-BR.md"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test \"dist/tests/**/*.test.js\""
+  }
+}
