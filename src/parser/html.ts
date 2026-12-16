@@ -27,11 +27,15 @@ export function decodeHtmlEntities(input: string): string {
     }
     if (lower.startsWith('#x')) {
       const code = Number.parseInt(lower.slice(2), 16);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : match;
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
     }
     if (lower.startsWith('#')) {
       const code = Number.parseInt(lower.slice(1), 10);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : match;
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
     }
     return match;
   });
@@ -172,6 +176,13 @@ export function parseHtml(html: string): ParsedDocument {
       if (gt === -1) break;
       line += countNewlines(html.slice(lt, gt + 1));
       i = gt + 1;
+      continue;
+    }
+
+    // Only parse '<' as an HTML tag when followed by ASCII letter or '/'
+    const nextChar = html[lt + 1];
+    if (!nextChar || !/[a-zA-Z/]/.test(nextChar)) {
+      i = lt + 1;
       continue;
     }
 

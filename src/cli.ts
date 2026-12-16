@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -220,11 +221,16 @@ export async function runCli(
   return passed ? 0 : 1;
 }
 
-const isDirectRun =
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+export function isDirectExecution(argv1: string | undefined, moduleUrl: string): boolean {
+  if (!argv1) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
 
-if (isDirectRun) {
+if (isDirectExecution(process.argv[1], import.meta.url)) {
   runCli(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

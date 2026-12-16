@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { auditHtml, audit } from '../src/index.js';
-import { parseArgs } from '../src/cli.js';
+import { isDirectExecution, parseArgs } from '../src/cli.js';
 
 const CLEAN_HTML = `<!doctype html>
 <html lang="en">
@@ -144,4 +144,77 @@ test('CLI subprocess returns exit codes 0, 1, 2 and writes --html / --format jso
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('auditHtml with file="index.html" and no baseDir does not emit broken-local-asset', async () => {
+  const report = await auditHtml(CLEAN_HTML, { file: 'index.html' });
+  assert.equal(
+    report.pages[0].findings.some((f) => f.ruleId === 'conversion/broken-local-asset'),
+    false
+  );
+  assert.equal(report.score, 100);
+});
+
+test('CLI supports -o, --format md, -h, --no-color, --check-links, and symlinked bin execution', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pixelcheck-cli-extra-'));
+  const mdOut = path.join(tmpDir, 'report.md');
+  const htmlFile = path.join(tmpDir, 'page.html');
+  const symlinkCli = path.join(tmpDir, 'pixelcheck-link.js');
+
+  const server = http.createServer((req, res) => {
+    if (req.url === '/dead') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('ok');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+  await fs.writeFile(
+    htmlFile,
+    `<html lang="en"><head><title>Link Check Test Page</title><meta name="description" content="Description over fifty characters long for testing CLI options."><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><h1>Hi</h1><a href="${baseUrl}/dead">Dead</a></body></html>`,
+    'utf8'
+  );
+
+  const cliPath = path.resolve('dist/src/cli.js');
+  let symlinkCreated = false;
+  try {
+    try {
+      await fs.symlink(cliPath, symlinkCli);
+      symlinkCreated = true;
+    } catch {
+      // Windows without Developer Mode may disallow file symlinks; skip symlink sub-check if EPERM
+    }
+
+    if (symlinkCreated) {
+      const symRun = spawnSync(process.execPath, [symlinkCli, '-v'], { encoding: 'utf8' });
+      assert.equal(symRun.status, 0);
+      assert.match(symRun.stdout, /1\.0\.0/);
+    }
+
+    const helpRun = spawnSync(process.execPath, [cliPath, '-h'], { encoding: 'utf8' });
+    assert.equal(helpRun.status, 0);
+    assert.match(helpRun.stdout, /Usage:/);
+
+    const mdRun = spawnSync(
+      process.execPath,
+      [cliPath, htmlFile, '--format', 'md', '-o', mdOut, '--check-links', '--no-color'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(mdRun.status, 1);
+    const mdContent = await fs.readFile(mdOut, 'utf8');
+    assert.match(mdContent, /conversion\/broken-remote-link/);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('isDirectExecution returns false cleanly on missing or non-matching paths', () => {
+  assert.equal(isDirectExecution(undefined, import.meta.url), false);
+  assert.equal(isDirectExecution('/nonexistent/pixelcheck-bin', import.meta.url), false);
 });

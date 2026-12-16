@@ -67,36 +67,65 @@ runs:
     - name: Run pixelcheck audit
       id: run
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        INPUT_CHECK_LINKS: ${{ inputs.check-links }}
+        INPUT_IGNORE: ${{ inputs.ignore }}
+        INPUT_ONLY: ${{ inputs.only }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
-        set +e
-        ARGS=("${{ inputs.target }}" "--fail-on" "${{ inputs.fail-on }}" "--format" "json")
-        if [ -n "${{ inputs.min-score }}" ]; then ARGS+=("--min-score" "${{ inputs.min-score }}"); fi
-        if [ "${{ inputs.check-links }}" = "true" ]; then ARGS+=("--check-links"); fi
-        if [ -n "${{ inputs.ignore }}" ]; then ARGS+=("--ignore" "${{ inputs.ignore }}"); fi
-        if [ -n "${{ inputs.only }}" ]; then ARGS+=("--only" "${{ inputs.only }}"); fi
+        node --input-type=module - <<'EOF'
+        import fs from 'node:fs/promises';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
 
-        JSON_OUT=$(mktemp)
-        node "${{ github.action_path }}/dist/src/cli.js" "${ARGS[@]}" > "$JSON_OUT"
-        EXIT_CODE=$?
+        const actionPath = process.env.ACTION_PATH;
+        const { audit, formatReport } = await import(pathToFileURL(path.join(actionPath, 'dist/src/index.js')).href);
+        const { evaluatePolicy } = await import(pathToFileURL(path.join(actionPath, 'dist/src/scoring/score.js')).href);
 
-        SCORE=$(node -e "const r=JSON.parse(require('fs').readFileSync('$JSON_OUT','utf8')); console.log(r.score)")
-        GRADE=$(node -e "const r=JSON.parse(require('fs').readFileSync('$JSON_OUT','utf8')); console.log(r.grade)")
-        echo "score=$SCORE" >> "$GITHUB_OUTPUT"
-        echo "grade=$GRADE" >> "$GITHUB_OUTPUT"
+        const target = (process.env.INPUT_TARGET || '').trim();
+        if (!target) {
+          console.error('Error: target input is required.');
+          process.exit(2);
+        }
 
-        if [ -n "${{ inputs.sarif-file }}" ]; then
-          SARIF_ARGS=("${{ inputs.target }}" "--fail-on" "none" "--format" "sarif" "--output" "${{ inputs.sarif-file }}")
-          if [ -n "${{ inputs.ignore }}" ]; then SARIF_ARGS+=("--ignore" "${{ inputs.ignore }}"); fi
-          if [ -n "${{ inputs.only }}" ]; then SARIF_ARGS+=("--only" "${{ inputs.only }}"); fi
-          node "${{ github.action_path }}/dist/src/cli.js" "${SARIF_ARGS[@]}"
-          echo "sarif-file=${{ inputs.sarif-file }}" >> "$GITHUB_OUTPUT"
-        fi
+        const format = (process.env.INPUT_FORMAT || 'terminal').trim();
+        const failOn = (process.env.INPUT_FAIL_ON || 'error').trim();
+        const minScoreRaw = (process.env.INPUT_MIN_SCORE || '').trim();
+        const minScore = minScoreRaw ? Number(minScoreRaw) : undefined;
+        const checkLinks = (process.env.INPUT_CHECK_LINKS || '').trim().toLowerCase() === 'true';
+        const ignore = (process.env.INPUT_IGNORE || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const only = (process.env.INPUT_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const sarifFile = (process.env.INPUT_SARIF_FILE || '').trim();
 
-        if [ "${{ inputs.format }}" != "json" ]; then
-          node "${{ github.action_path }}/dist/src/cli.js" "${{ inputs.target }}" "--fail-on" "none" "--format" "${{ inputs.format }}"
-        else
-          cat "$JSON_OUT"
-        fi
+        let report;
+        try {
+          report = await audit(target, {
+            checkLinks,
+            ignore: ignore.length ? ignore : undefined,
+            only: only.length ? only : undefined,
+          });
+        } catch (err) {
+          console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+          process.exit(2);
+        }
 
-        rm -f "$JSON_OUT"
-        exit $EXIT_CODE
+        console.log(formatReport(report, format));
+
+        if (process.env.GITHUB_OUTPUT) {
+          const outLines = [`score=${report.score}`, `grade=${report.grade}`];
+          if (sarifFile) {
+            await fs.mkdir(path.dirname(path.resolve(sarifFile)), { recursive: true });
+            await fs.writeFile(sarifFile, formatReport(report, 'sarif'), 'utf8');
+            outLines.push(`sarif-file=${sarifFile}`);
+          }
+          await fs.appendFile(process.env.GITHUB_OUTPUT, `${outLines.join('\n')}\n`, 'utf8');
+        }
+
+        const passed = evaluatePolicy(report, failOn, minScore);
+        process.exit(passed ? 0 : 1);
+        EOF

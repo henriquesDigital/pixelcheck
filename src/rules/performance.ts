@@ -89,7 +89,28 @@ export async function auditPerformance(ctx: RuleContext): Promise<Finding[]> {
   const missingDims: Array<{ src: string; line: number }> = [];
   const missingLazy: Array<{ src: string; line: number }> = [];
   const sizeCache = new Map<string, number | undefined>();
-  let remoteProbeCount = 0;
+
+  // Prefetch remote image sizes concurrently (up to 20 unique URLs)
+  if (page.sourceType === 'remote') {
+    const remoteUrlsToProbe: string[] = [];
+    const seenRemoteUrls = new Set<string>();
+    for (const img of doc.images) {
+      const src = (img.src ?? '').trim();
+      if (!src || src.toLowerCase().startsWith('data:')) continue;
+      const targetUrl = resolveRemoteAssetUrl(src, page.url);
+      if (targetUrl && !seenRemoteUrls.has(targetUrl)) {
+        seenRemoteUrls.add(targetUrl);
+        remoteUrlsToProbe.push(targetUrl);
+        if (remoteUrlsToProbe.length >= 20) break;
+      }
+    }
+    await Promise.all(
+      remoteUrlsToProbe.map(async (targetUrl) => {
+        const probe = await probeRemoteUrl(targetUrl);
+        sizeCache.set(targetUrl, probe.ok ? probe.contentLength : undefined);
+      })
+    );
+  }
 
   for (let idx = 0; idx < doc.images.length; idx++) {
     const img = doc.images[idx];
@@ -114,13 +135,10 @@ export async function auditPerformance(ctx: RuleContext): Promise<Finding[]> {
       const info = await checkLocalAsset(src);
       byteLength = info.exists ? info.byteLength : undefined;
       sizeCache.set(src, byteLength);
-    } else if (page.sourceType === 'remote' && remoteProbeCount < 20) {
+    } else if (page.sourceType === 'remote') {
       const targetUrl = resolveRemoteAssetUrl(src, page.url);
-      if (targetUrl) {
-        remoteProbeCount++;
-        const probe = await probeRemoteUrl(targetUrl);
-        byteLength = probe.ok ? probe.contentLength : undefined;
-        sizeCache.set(src, byteLength);
+      if (targetUrl && sizeCache.has(targetUrl)) {
+        byteLength = sizeCache.get(targetUrl);
       }
     }
 

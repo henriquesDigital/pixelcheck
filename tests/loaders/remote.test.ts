@@ -123,3 +123,48 @@ test('createRemoteProber deduplicates URLs, falls back from HEAD 405 to GET, and
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('createRemoteProber falls back on 501 and enforces max concurrency of 6', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+
+  const server = http.createServer((req, res) => {
+    const url = req.url ?? '/';
+    if (url === '/head-501') {
+      if (req.method === 'HEAD') {
+        res.writeHead(501);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Length': '5' });
+      res.end('hello');
+      return;
+    }
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    setTimeout(() => {
+      inFlight--;
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Length': '2' });
+      res.end('ok');
+    }, 30);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+  try {
+    const probe = createRemoteProber(3000);
+    const res501 = await probe(`${baseUrl}/head-501`);
+    assert.equal(res501.ok, true);
+    assert.equal(res501.contentLength, 5);
+
+    await Promise.all(
+      Array.from({ length: 12 }, (_, i) => probe(`${baseUrl}/c/${i}`))
+    );
+    assert.ok(maxInFlight <= 6, `Expected maxInFlight <= 6, got ${maxInFlight}`);
+    assert.ok(maxInFlight >= 2, `Expected concurrent execution, got ${maxInFlight}`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

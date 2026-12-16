@@ -100,3 +100,21 @@ test('parseHtml extracts document elements, attributes, head/body scripts, forms
   assert.match(doc.noscripts[0].content, /facebook\.com\/tr/);
   assert.equal(doc.noscripts[0].line, 24);
 });
+
+test('decodeHtmlEntities ignores out-of-range numeric entities without throwing RangeError', () => {
+  assert.equal(decodeHtmlEntities('&#9999999; &#x110000; &#65;'), '&#9999999; &#x110000; A');
+});
+
+test('parseHtml does not abort on literal < paired with apostrophe in body text', () => {
+  const html = `<html><body>
+    <p>It's < 100 and don't worry</p>
+    <meta name="robots" content="noindex">
+    <h1>Still Parsed</h1>
+  </body></html>`;
+
+  const doc = parseHtml(html);
+  assert.equal(doc.metas.length, 1);
+  assert.equal(doc.metas[0].name, 'robots');
+  assert.equal(doc.headings.length, 1);
+  assert.equal(doc.headings[0].text, 'Still Parsed');
+});

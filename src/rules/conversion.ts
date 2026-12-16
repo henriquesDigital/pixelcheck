@@ -93,7 +93,7 @@ export async function auditConversion(ctx: RuleContext): Promise<Finding[]> {
   const findings: Finding[] = [];
   const isHttpsPage = page.sourceType === 'remote' && (page.url?.startsWith('https://') ?? false);
 
-  const canCheckLocalAssets = page.sourceType === 'local' && (page.baseDir !== undefined || page.target === 'index.html');
+  const canCheckLocalAssets = page.sourceType === 'local' && page.baseDir !== undefined;
   let hasConversionTarget = doc.forms.length > 0;
   const checkedLocalRefs = new Set<string>();
   const remoteLinksToCheck: Array<{ href: string; line: number }> = [];

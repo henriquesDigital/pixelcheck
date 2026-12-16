@@ -73,3 +73,25 @@ test('auditPerformance aggregates missing dimensions and missing lazy when more 
   assert.equal(missingLazy.length, 1);
   assert.match(missingLazy[0].message, /4/);
 });
+
+test('auditPerformance probes remote images concurrently rather than sequentially', async () => {
+  const imgs = Array.from({ length: 6 }, (_, i) => `<img src="/img${i}.jpg" width="10" height="10" loading="lazy">`).join('\n');
+  const html = `<html><body>${imgs}</body></html>`;
+  let inFlight = 0;
+  let maxInFlight = 0;
+
+  await auditPerformance(
+    makeContext(html, {
+      page: { sourceType: 'remote', url: 'https://example.com/' },
+      probeRemoteUrl: async () => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 25));
+        inFlight--;
+        return { ok: true, status: 200, contentLength: 1000 };
+      },
+    })
+  );
+
+  assert.ok(maxInFlight > 1, `Expected concurrent probes, got maxInFlight=${maxInFlight}`);
+});

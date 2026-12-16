@@ -19,6 +19,7 @@ function makeContext(
       sourceType: 'local',
       target: 'index.html',
       file: 'index.html',
+      baseDir: '/virtual',
       html,
       byteLength: Buffer.byteLength(html),
       ...overrides?.page,
