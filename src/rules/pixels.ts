@@ -83,10 +83,9 @@ export function auditPixels(ctx: RuleContext): { findings: Finding[]; detectedPi
 
     // GA4 & Google Ads via <script src="...gtag/js?id=...">
     for (const m of src.matchAll(/googletagmanager\.com\/gtag\/js\?[^"'\s]*id=(G-[A-Za-z0-9_-]+)/gi)) {
-      ga4ScriptIds.add(m[1]);
-      // Count duplicate script tags for same G-ID only if already seen in script src
       const key = `ga4:${m[1]}`;
-      const alreadyFromScript = registry.has(key) && ga4ScriptIds.has(m[1]) && !ga4ConfigIds.has(m[1]);
+      const alreadyFromScript = ga4ScriptIds.has(m[1]);
+      ga4ScriptIds.add(m[1]);
       record('ga4', m[1], script.line, alreadyFromScript || !registry.has(key));
     }
     for (const m of src.matchAll(/googletagmanager\.com\/gtag\/js\?[^"'\s]*id=(AW-[A-Za-z0-9_-]+)/gi)) {

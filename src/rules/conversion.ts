@@ -93,6 +93,7 @@ export async function auditConversion(ctx: RuleContext): Promise<Finding[]> {
   const findings: Finding[] = [];
   const isHttpsPage = page.sourceType === 'remote' && (page.url?.startsWith('https://') ?? false);
 
+  const canCheckLocalAssets = page.sourceType === 'local' && (page.baseDir !== undefined || page.target === 'index.html');
   let hasConversionTarget = doc.forms.length > 0;
   const checkedLocalRefs = new Set<string>();
   const remoteLinksToCheck: Array<{ href: string; line: number }> = [];
@@ -132,7 +133,7 @@ export async function auditConversion(ctx: RuleContext): Promise<Finding[]> {
         seenRemoteLinks.add(href);
         remoteLinksToCheck.push({ href, line: anchor.line });
       }
-    } else if (page.sourceType === 'local' && !isSkippableLocalRef(href)) {
+    } else if (canCheckLocalAssets && !isSkippableLocalRef(href)) {
       if (!checkedLocalRefs.has(href)) {
         checkedLocalRefs.add(href);
         const info = await checkLocalAsset(href);
@@ -181,7 +182,7 @@ export async function auditConversion(ctx: RuleContext): Promise<Finding[]> {
         line: res.line,
         evidence: truncateEvidence(res.ref),
       });
-    } else if (page.sourceType === 'local' && !isSkippableLocalRef(res.ref) && !checkedLocalRefs.has(res.ref)) {
+    } else if (canCheckLocalAssets && !isSkippableLocalRef(res.ref) && !checkedLocalRefs.has(res.ref)) {
       checkedLocalRefs.add(res.ref);
       const info = await checkLocalAsset(res.ref);
       if (!info.exists) {
