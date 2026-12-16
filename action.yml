@@ -1,0 +1,102 @@
+name: 'pixelcheck — Landing Page & Tracking Auditor'
+description: 'Zero-dependency CLI to audit landing pages for Meta/GA4/GTM pixels, WhatsApp/conversion links, OG previews, performance, and SEO/security.'
+author: 'henriquesDigital'
+branding:
+  icon: 'activity'
+  color: 'blue'
+
+inputs:
+  target:
+    description: 'Local HTML file/directory or live http(s) URL to audit'
+    required: true
+  format:
+    description: 'Output format: terminal | md | json | sarif'
+    required: false
+    default: 'terminal'
+  fail-on:
+    description: 'Minimum severity to fail the step: error | warn | none'
+    required: false
+    default: 'error'
+  min-score:
+    description: 'Optional minimum overall score (0-100)'
+    required: false
+    default: ''
+  check-links:
+    description: 'Probe outbound http(s) links (true | false)'
+    required: false
+    default: 'false'
+  ignore:
+    description: 'Comma-separated rule IDs to ignore'
+    required: false
+    default: ''
+  only:
+    description: 'Comma-separated categories to run'
+    required: false
+    default: ''
+  sarif-file:
+    description: 'Optional path to write a SARIF 2.1.0 file for GitHub Code Scanning'
+    required: false
+    default: ''
+
+outputs:
+  score:
+    description: 'Overall audit score (0-100)'
+    value: ${{ steps.run.outputs.score }}
+  grade:
+    description: 'Overall letter grade (A-F)'
+    value: ${{ steps.run.outputs.grade }}
+  sarif-file:
+    description: 'Path to generated SARIF file, if requested'
+    value: ${{ steps.run.outputs.sarif-file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Build pixelcheck
+      shell: bash
+      run: |
+        cd "${{ github.action_path }}"
+        npm ci --ignore-scripts
+        npm run build
+
+    - name: Run pixelcheck audit
+      id: run
+      shell: bash
+      run: |
+        set +e
+        ARGS=("${{ inputs.target }}" "--fail-on" "${{ inputs.fail-on }}" "--format" "json")
+        if [ -n "${{ inputs.min-score }}" ]; then ARGS+=("--min-score" "${{ inputs.min-score }}"); fi
+        if [ "${{ inputs.check-links }}" = "true" ]; then ARGS+=("--check-links"); fi
+        if [ -n "${{ inputs.ignore }}" ]; then ARGS+=("--ignore" "${{ inputs.ignore }}"); fi
+        if [ -n "${{ inputs.only }}" ]; then ARGS+=("--only" "${{ inputs.only }}"); fi
+
+        JSON_OUT=$(mktemp)
+        node "${{ github.action_path }}/dist/src/cli.js" "${ARGS[@]}" > "$JSON_OUT"
+        EXIT_CODE=$?
+
+        SCORE=$(node -e "const r=JSON.parse(require('fs').readFileSync('$JSON_OUT','utf8')); console.log(r.score)")
+        GRADE=$(node -e "const r=JSON.parse(require('fs').readFileSync('$JSON_OUT','utf8')); console.log(r.grade)")
+        echo "score=$SCORE" >> "$GITHUB_OUTPUT"
+        echo "grade=$GRADE" >> "$GITHUB_OUTPUT"
+
+        if [ -n "${{ inputs.sarif-file }}" ]; then
+          SARIF_ARGS=("${{ inputs.target }}" "--fail-on" "none" "--format" "sarif" "--output" "${{ inputs.sarif-file }}")
+          if [ -n "${{ inputs.ignore }}" ]; then SARIF_ARGS+=("--ignore" "${{ inputs.ignore }}"); fi
+          if [ -n "${{ inputs.only }}" ]; then SARIF_ARGS+=("--only" "${{ inputs.only }}"); fi
+          node "${{ github.action_path }}/dist/src/cli.js" "${SARIF_ARGS[@]}"
+          echo "sarif-file=${{ inputs.sarif-file }}" >> "$GITHUB_OUTPUT"
+        fi
+
+        if [ "${{ inputs.format }}" != "json" ]; then
+          node "${{ github.action_path }}/dist/src/cli.js" "${{ inputs.target }}" "--fail-on" "none" "--format" "${{ inputs.format }}"
+        else
+          cat "$JSON_OUT"
+        fi
+
+        rm -f "$JSON_OUT"
+        exit $EXIT_CODE
