@@ -1,5 +1,8 @@
 # pixelcheck
 
+[![CI](https://github.com/henriquesDigital/pixelcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/henriquesDigital/pixelcheck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 **Zero-dependency, sub-second CLI, TypeScript library, and GitHub Action for auditing landing pages.**
 
 > [Leia em Português (README.pt-BR.md)](./README.pt-BR.md)
@@ -21,16 +24,16 @@ Catch broken ad tracking pixels, malformed WhatsApp conversion links, broken Wha
 
 ```bash
 # Audit a local build folder or HTML file
-npx pixelcheck ./dist
+npx github:henriquesDigital/pixelcheck ./dist
 
 # Audit a live landing page URL
-npx pixelcheck https://yourdomain.com
+npx github:henriquesDigital/pixelcheck https://yourdomain.com
 
 # Generate a standalone visual HTML report
-npx pixelcheck ./dist --html report.html
+npx github:henriquesDigital/pixelcheck ./dist --html report.html
 
 # Probe outbound links & fail CI if score < 85
-npx pixelcheck https://yourdomain.com --check-links --min-score 85
+npx github:henriquesDigital/pixelcheck https://yourdomain.com --check-links --min-score 85
 ```
 
 ---
@@ -106,4 +109,4 @@ console.log(formatReport(report, 'md'));
 
 ## License
 
-MIT © 2026 [henriquesDigital](https://github.com/henriquesDigital))
+MIT © 2026 [henriquesDigital](https://github.com/henriquesDigital)
